@@ -4,28 +4,19 @@
 
 #include "src/maglev/maglev-compiler.h"
 
-#include <iomanip>
+#include <optional>
 #include <ostream>
-#include <type_traits>
 
-#include "src/base/iterator.h"
 #include "src/base/logging.h"
-#include "src/base/threaded-list.h"
 #include "src/codegen/interface-descriptors-inl.h"
-#include "src/codegen/machine-type.h"
-#include "src/codegen/macro-assembler.h"
-#include "src/codegen/register.h"
-#include "src/codegen/reglist.h"
 #include "src/common/globals.h"
-#include "src/compiler/backend/instruction.h"
-#include "src/compiler/bytecode-liveness-map.h"
 #include "src/compiler/compilation-dependencies.h"
 #include "src/compiler/heap-refs.h"
 #include "src/compiler/js-heap-broker.h"
 #include "src/execution/frames.h"
-#include "src/ic/handler-configuration.h"
-#include "src/maglev/maglev-basic-block.h"
+#include "src/flags/flags.h"
 #include "src/maglev/maglev-code-generator.h"
+#include "src/maglev/maglev-compilation-info.h"
 #include "src/maglev/maglev-compilation-unit.h"
 #include "src/maglev/maglev-graph-builder.h"
 #include "src/maglev/maglev-graph-labeller.h"
@@ -33,211 +24,259 @@
 #include "src/maglev/maglev-graph-processor.h"
 #include "src/maglev/maglev-graph-verifier.h"
 #include "src/maglev/maglev-graph.h"
+#include "src/maglev/maglev-inlining.h"
 #include "src/maglev/maglev-interpreter-frame-state.h"
+#include "src/maglev/maglev-ir-inl.h"
 #include "src/maglev/maglev-ir.h"
+#include "src/maglev/maglev-phi-representation-selector.h"
+#include "src/maglev/maglev-post-hoc-optimizations-processors.h"
+#include "src/maglev/maglev-pre-regalloc-codegen-processors.h"
 #include "src/maglev/maglev-regalloc.h"
-#include "src/maglev/maglev-vreg-allocator.h"
+#include "src/maglev/maglev-truncation.h"
 #include "src/objects/code-inl.h"
 #include "src/objects/js-function.h"
-#include "src/zone/zone.h"
+
+#ifdef ALWAYS_MAGLEV_GRAPH_LABELLER
+#define ALWAYS_MAGLEV_GRAPH_LABELLER_BOOL true
+#else
+#define ALWAYS_MAGLEV_GRAPH_LABELLER_BOOL false
+#endif
 
 namespace v8 {
 namespace internal {
 namespace maglev {
 
-class NumberingProcessor {
- public:
-  void PreProcessGraph(MaglevCompilationUnit*, Graph* graph) { node_id_ = 1; }
-  void PostProcessGraph(MaglevCompilationUnit*, Graph* graph) {}
-  void PreProcessBasicBlock(MaglevCompilationUnit*, BasicBlock* block) {}
-
-  void Process(NodeBase* node, const ProcessingState& state) {
-    node->set_id(node_id_++);
+namespace {
+void PrintGraph(Graph* graph, bool condition, const char* message,
+                bool has_regalloc_data = false) {
+  if (V8_UNLIKELY(condition &&
+                  graph->compilation_info()->is_tracing_enabled())) {
+    UnparkedScopeIfOnBackground unparked_scope(
+        graph->broker()->local_isolate()->heap());
+    std::cout << "\n----- " << message << " -----" << std::endl;
+    PrintGraph(std::cout, graph, has_regalloc_data);
   }
-
- private:
-  uint32_t node_id_;
-};
-
-class UseMarkingProcessor {
- public:
-  void PreProcessGraph(MaglevCompilationUnit*, Graph* graph) {}
-  void PostProcessGraph(MaglevCompilationUnit*, Graph* graph) {}
-  void PreProcessBasicBlock(MaglevCompilationUnit*, BasicBlock* block) {}
-
-  template <typename NodeT>
-  void Process(NodeT* node, const ProcessingState& state) {
-    if constexpr (NodeT::kProperties.can_eager_deopt()) {
-      MarkCheckpointNodes(node, node->eager_deopt_info(), state);
-    }
-    for (Input& input : *node) {
-      input.node()->mark_use(node->id(), &input);
-    }
-    if constexpr (NodeT::kProperties.can_lazy_deopt()) {
-      MarkCheckpointNodes(node, node->lazy_deopt_info(), state);
-    }
-  }
-
-  void Process(Phi* node, const ProcessingState& state) {
-    // Don't mark Phi uses when visiting the node, because of loop phis.
-    // Instead, they'll be visited while processing Jump/JumpLoop.
-  }
-
-  // Specialize the two unconditional jumps to extend their Phis' inputs' live
-  // ranges.
-
-  void Process(JumpLoop* node, const ProcessingState& state) {
-    int i = state.block()->predecessor_id();
-    BasicBlock* target = node->target();
-    if (!target->has_phi()) return;
-    uint32_t use = node->id();
-    for (Phi* phi : *target->phis()) {
-      ValueNode* input = phi->input(i).node();
-      input->mark_use(use, &phi->input(i));
-    }
-  }
-  void Process(Jump* node, const ProcessingState& state) {
-    int i = state.block()->predecessor_id();
-    BasicBlock* target = node->target();
-    if (!target->has_phi()) return;
-    uint32_t use = node->id();
-    for (Phi* phi : *target->phis()) {
-      ValueNode* input = phi->input(i).node();
-      input->mark_use(use, &phi->input(i));
-    }
-  }
-
- private:
-  void MarkCheckpointNodes(NodeBase* node, const EagerDeoptInfo* deopt_info,
-                           const ProcessingState& state) {
-    const CompactInterpreterFrameState* register_frame =
-        deopt_info->state.register_frame;
-    int use_id = node->id();
-    int index = 0;
-
-    register_frame->ForEachValue(
-        *state.compilation_unit(),
-        [&](ValueNode* node, interpreter::Register reg) {
-          node->mark_use(use_id, &deopt_info->input_locations[index++]);
-        });
-  }
-  void MarkCheckpointNodes(NodeBase* node, const LazyDeoptInfo* deopt_info,
-                           const ProcessingState& state) {
-    const CompactInterpreterFrameState* register_frame =
-        deopt_info->state.register_frame;
-    int use_id = node->id();
-    int index = 0;
-
-    register_frame->ForEachValue(
-        *state.compilation_unit(),
-        [&](ValueNode* node, interpreter::Register reg) {
-          // Skip over the result location.
-          if (reg == deopt_info->result_location) return;
-          node->mark_use(use_id, &deopt_info->input_locations[index++]);
-        });
-  }
-};
-
-// static
-void MaglevCompiler::Compile(LocalIsolate* local_isolate,
-                             MaglevCompilationUnit* toplevel_compilation_unit) {
-  MaglevCompiler compiler(local_isolate, toplevel_compilation_unit);
-  compiler.Compile();
 }
 
-void MaglevCompiler::Compile() {
-  compiler::UnparkedScopeIfNeeded unparked_scope(broker());
-
-  // Build graph.
-  if (FLAG_print_maglev_code || FLAG_code_comments || FLAG_print_maglev_graph ||
-      FLAG_trace_maglev_regalloc) {
-    toplevel_compilation_unit_->info()->set_graph_labeller(
-        new MaglevGraphLabeller());
-  }
-
-  // TODO(v8:7700): Support exceptions in maglev. We currently bail if exception
-  // handler table is non-empty.
-  if (toplevel_compilation_unit_->bytecode().handler_table_size() > 0) {
-    return;
-  }
-
-  MaglevGraphBuilder graph_builder(local_isolate(), toplevel_compilation_unit_);
-
-  graph_builder.Build();
-
-  // TODO(v8:7700): Clean up after all bytecodes are supported.
-  if (graph_builder.found_unsupported_bytecode()) {
-    return;
-  }
-
-  if (FLAG_print_maglev_graph) {
-    std::cout << "After graph buiding" << std::endl;
-    PrintGraph(std::cout, toplevel_compilation_unit_, graph_builder.graph());
-  }
-
+void VerifyGraph(Graph* graph) {
 #ifdef DEBUG
+  GraphProcessor<MaglevGraphVerifier> verifier(graph->compilation_info());
+  verifier.ProcessGraph(graph);
+#endif  // DEBUG
+}
+}  // namespace
+
+// static
+bool MaglevCompiler::Compile(LocalIsolate* local_isolate,
+                             MaglevCompilationInfo* compilation_info) {
+  std::optional<MaglevGraphLabellerScope> graph_labeller_scope;
+  compiler::CurrentHeapBrokerScope current_broker(compilation_info->broker());
+  Graph* graph = Graph::New(compilation_info);
+
+  if (V8_UNLIKELY(ALWAYS_MAGLEV_GRAPH_LABELLER_BOOL ||
+                  compilation_info->is_tracing_enabled() ||
+                  compilation_info->collect_source_positions())) {
+    compilation_info->set_graph_labeller(new MaglevGraphLabeller());
+    graph_labeller_scope.emplace(compilation_info->graph_labeller());
+  }
+
   {
-    GraphProcessor<MaglevGraphVerifier> verifier(toplevel_compilation_unit_);
-    verifier.ProcessGraph(graph_builder.graph());
+    UnparkedScopeIfOnBackground unparked_scope(local_isolate->heap());
+
+    if (V8_UNLIKELY(v8_flags.maglev_print_bytecode &&
+                    compilation_info->is_tracing_enabled())) {
+      MaglevCompilationUnit* top_level_unit =
+          compilation_info->toplevel_compilation_unit();
+      std::cout << "Compiling " << Brief(*compilation_info->toplevel_function())
+                << " with Maglev";
+      std::cout << "\n----- Bytecode array -----" << std::endl;
+      BytecodeArray::Disassemble(top_level_unit->bytecode().object(),
+                                 std::cout);
+      if (v8_flags.maglev_print_feedback) {
+        Print(*top_level_unit->feedback().object(), std::cout);
+      }
+    }
+
+    {
+      TRACE_EVENT0(TRACE_DISABLED_BY_DEFAULT("v8.compile"),
+                   "V8.Maglev.GraphBuilding");
+      MaglevGraphBuilder graph_builder(
+          local_isolate, compilation_info->toplevel_compilation_unit(), graph);
+      if (!graph_builder.Build()) return false;
+      PrintGraph(graph, v8_flags.print_maglev_graphs, "After graph building");
+      VerifyGraph(graph);
+    }
+
+    if (v8_flags.maglev_non_eager_inlining) {
+      TRACE_EVENT0(TRACE_DISABLED_BY_DEFAULT("v8.compile"),
+                   "V8.Maglev.Inlining");
+      MaglevInliner inliner(graph);
+      if (!inliner.Run()) return false;
+      VerifyGraph(graph);
+    }
+
+    if (v8_flags.maglev_truncation && graph->may_have_truncation()) {
+      TRACE_EVENT0(TRACE_DISABLED_BY_DEFAULT("v8.compile"),
+                   "V8.Maglev.Truncation");
+      GraphBackwardProcessor<PropagateTruncationProcessor> propagate;
+      propagate.ProcessGraph(graph);
+      PrintGraph(graph, v8_flags.print_maglev_graphs,
+                 "After propagating truncation");
+      GraphProcessor<TruncationProcessor> truncate(graph);
+      truncate.ProcessGraph(graph);
+      PrintGraph(graph, v8_flags.print_maglev_graphs, "After truncation");
+      VerifyGraph(graph);
+    }
+
+    if (v8_flags.maglev_licm) {
+      TRACE_EVENT0(TRACE_DISABLED_BY_DEFAULT("v8.compile"),
+                   "V8.Maglev.LoopOptimizations");
+      GraphProcessor<LoopOptimizationProcessor> loop_optimizations(
+          compilation_info);
+      loop_optimizations.ProcessGraph(graph);
+      PrintGraph(graph, v8_flags.print_maglev_graphs,
+                 "After loop optimizations");
+      VerifyGraph(graph);
+    }
+
+    if (v8_flags.maglev_untagged_phis) {
+      TRACE_EVENT0(TRACE_DISABLED_BY_DEFAULT("v8.compile"),
+                   "V8.Maglev.PhiUntagging");
+      GraphProcessor<MaglevPhiRepresentationSelector> representation_selector(
+          graph);
+      representation_selector.ProcessGraph(graph);
+      PrintGraph(graph, v8_flags.print_maglev_graphs, "After Phi untagging");
+      VerifyGraph(graph);
+    }
   }
-#endif
 
   {
-    GraphMultiProcessor<NumberingProcessor, UseMarkingProcessor,
-                        MaglevVregAllocator>
-        processor(toplevel_compilation_unit_);
-    processor.ProcessGraph(graph_builder.graph());
+    // Post-hoc optimisation:
+    //   - Remove unreachable blocks
+    //   - Dead node marking
+    //   - Cleaning up identity nodes
+    TRACE_EVENT0(TRACE_DISABLED_BY_DEFAULT("v8.compile"),
+                 "V8.Maglev.DeadCodeMarking");
+    if (graph->may_have_unreachable_blocks()) {
+      graph->RemoveUnreachableBlocks();
+    }
+    GraphMultiProcessor<ReturnedValueRepresentationSelector,
+                        AnyUseMarkingProcessor,
+                        RegallocNodeInfoAllocationProcessor>
+        processor;
+    processor.ProcessGraph(graph);
+    PrintGraph(graph, v8_flags.print_maglev_graphs, "After use marking",
+               /* has_regalloc_data */ true);
+    VerifyGraph(graph);
   }
 
-  if (FLAG_print_maglev_graph) {
-    std::cout << "After node processor" << std::endl;
-    PrintGraph(std::cout, toplevel_compilation_unit_, graph_builder.graph());
+  {
+    RegallocBlockInfo regalloc_info;
+    {
+      // Preprocessing for register allocation and code gen:
+      //   - Remove dead nodes
+      //   - Collect input/output location constraints
+      //   - Find the maximum number of stack arguments passed to calls
+      //   - Collect use information, for SSA liveness and next-use distance.
+      //   - Mark
+      TRACE_EVENT0(TRACE_DISABLED_BY_DEFAULT("v8.compile"),
+                   "V8.Maglev.NodeProcessing");
+      UnparkedScopeIfOnBackground unparked_scope(local_isolate->heap());
+      GraphMultiProcessor<DeadNodeSweepingProcessor,
+                          ValueLocationConstraintProcessor,
+                          MaxCallDepthProcessor, LiveRangeAndNextUseProcessor,
+                          DecompressedUseMarkingProcessor>
+          processor(LiveRangeAndNextUseProcessor{compilation_info, graph,
+                                                 &regalloc_info});
+      processor.ProcessGraph(graph);
+      PrintGraph(graph, v8_flags.print_maglev_graphs,
+                 "After register allocation pre-processing",
+                 /* has_regalloc_data */ true);
+    }
+
+    {
+      TRACE_EVENT0(TRACE_DISABLED_BY_DEFAULT("v8.compile"),
+                   "V8.Maglev.RegisterAllocation");
+      StraightForwardRegisterAllocator allocator(compilation_info, graph,
+                                                 &regalloc_info);
+      PrintGraph(graph, v8_flags.print_maglev_graph,
+                 "After register allocation", /* has_regalloc_data */ true);
+    }
   }
 
-  StraightForwardRegisterAllocator allocator(toplevel_compilation_unit_,
-                                             graph_builder.graph());
+  {
+    TRACE_EVENT0(TRACE_DISABLED_BY_DEFAULT("v8.compile"),
+                 "V8.Maglev.CodeAssembly");
+    UnparkedScopeIfOnBackground unparked_scope(local_isolate->heap());
+    std::unique_ptr<MaglevCodeGenerator> code_generator =
+        std::make_unique<MaglevCodeGenerator>(local_isolate, compilation_info,
+                                              graph);
+    bool success = code_generator->Assemble();
+    if (!success) {
+      return false;
+    }
 
-  if (FLAG_print_maglev_graph) {
-    std::cout << "After register allocation" << std::endl;
-    PrintGraph(std::cout, toplevel_compilation_unit_, graph_builder.graph());
+    // Stash the compiled code_generator on the compilation info.
+    compilation_info->set_code_generator(std::move(code_generator));
   }
 
-  // Stash the compiled graph on the compilation info.
-  toplevel_compilation_unit_->info()->set_graph(graph_builder.graph());
+  return true;
 }
 
 // static
-MaybeHandle<CodeT> MaglevCompiler::GenerateCode(
-    MaglevCompilationUnit* toplevel_compilation_unit) {
-  Graph* const graph = toplevel_compilation_unit->info()->graph();
-  if (graph == nullptr) {
-    // Compilation failed.
-    toplevel_compilation_unit->shared_function_info()
-        .object()
-        ->set_maglev_compilation_failed(true);
-    return {};
-  }
+std::pair<MaybeHandle<Code>, BailoutReason> MaglevCompiler::GenerateCode(
+    Isolate* isolate, MaglevCompilationInfo* compilation_info) {
+  compiler::CurrentHeapBrokerScope current_broker(compilation_info->broker());
+  MaglevCodeGenerator* const code_generator =
+      compilation_info->code_generator();
+  DCHECK_NOT_NULL(code_generator);
 
   Handle<Code> code;
-  if (!MaglevCodeGenerator::Generate(toplevel_compilation_unit, graph)
-           .ToHandle(&code)) {
-    toplevel_compilation_unit->shared_function_info()
-        .object()
-        ->set_maglev_compilation_failed(true);
-    return {};
+  {
+    std::optional<MaglevGraphLabellerScope> current_thread_graph_labeller;
+    if (compilation_info->has_graph_labeller()) {
+      current_thread_graph_labeller.emplace(compilation_info->graph_labeller());
+    }
+    TRACE_EVENT0(TRACE_DISABLED_BY_DEFAULT("v8.compile"),
+                 "V8.Maglev.CodeGeneration");
+    if (compilation_info->is_detached() ||
+        !code_generator->Generate(isolate).ToHandle(&code)) {
+      compilation_info->toplevel_compilation_unit()
+          ->shared_function_info()
+          .object()
+          ->set_maglev_compilation_failed(true);
+      return {{}, BailoutReason::kMaglevCodeGenerationFailed};
+    }
   }
 
-  compiler::JSHeapBroker* const broker = toplevel_compilation_unit->broker();
-  const bool deps_committed_successfully = broker->dependencies()->Commit(code);
-  CHECK(deps_committed_successfully);
-
-  if (FLAG_print_maglev_code) {
-    code->Print();
+  {
+    TRACE_EVENT0(TRACE_DISABLED_BY_DEFAULT("v8.compile"),
+                 "V8.Maglev.CommittingDependencies");
+    if (!compilation_info->broker()->dependencies()->Commit(code)) {
+      compilation_info->toplevel_function()->SetTieringInProgress(isolate,
+                                                                  false);
+      // Don't `set_maglev_compilation_failed` s.t. we may reattempt
+      // compilation.
+      // TODO(v8:7700): Make this more robust, i.e.: don't recompile endlessly.
+      compilation_info->toplevel_function()->SetInterruptBudget(
+          isolate, BudgetModification::kReduce);
+      return {{}, BailoutReason::kBailedOutDueToDependencyChange};
+    }
   }
 
-  Isolate* const isolate = toplevel_compilation_unit->isolate();
-  isolate->native_context()->AddOptimizedCode(ToCodeT(*code));
-  return ToCodeT(code, isolate);
+  if (v8_flags.print_maglev_code) {
+#ifdef OBJECT_PRINT
+    std::unique_ptr<char[]> debug_name =
+        compilation_info->toplevel_function()->shared()->DebugNameCStr();
+    CodeTracer::StreamScope tracing_scope(isolate->GetCodeTracer());
+    auto& os = tracing_scope.stream();
+    code->CodePrint(os, debug_name.get());
+#else
+    Print(*code);
+#endif
+  }
+
+  return {code, BailoutReason::kNoReason};
 }
 
 }  // namespace maglev

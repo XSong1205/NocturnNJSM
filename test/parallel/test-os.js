@@ -27,21 +27,23 @@ const path = require('path');
 const { inspect } = require('util');
 
 const is = {
-  number: (value, key) => {
+  number: common.mustCallAtLeast((value, key) => {
     assert(!Number.isNaN(value), `${key} should not be NaN`);
     assert.strictEqual(typeof value, 'number');
-  },
-  string: (value) => { assert.strictEqual(typeof value, 'string'); },
-  array: (value) => { assert.ok(Array.isArray(value)); },
-  object: (value) => {
+  }),
+  string: common.mustCallAtLeast((value) => { assert.strictEqual(typeof value, 'string'); }),
+  array: common.mustCallAtLeast((value) => { assert.ok(Array.isArray(value)); }),
+  object: common.mustCallAtLeast((value) => {
     assert.strictEqual(typeof value, 'object');
     assert.notStrictEqual(value, null);
-  }
+  }),
 };
 
 process.env.TMPDIR = '/tmpdir';
 process.env.TMP = '/tmp';
 process.env.TEMP = '/temp';
+
+/* eslint-disable no-restricted-syntax */
 if (common.isWindows) {
   assert.strictEqual(os.tmpdir(), '/temp');
   process.env.TEMP = '';
@@ -72,6 +74,7 @@ if (common.isWindows) {
   process.env.TMPDIR = '/';
   assert.strictEqual(os.tmpdir(), '/');
 }
+/* eslint-enable no-restricted-syntax */
 
 const endianness = os.endianness();
 is.string(endianness);
@@ -83,11 +86,13 @@ assert.ok(hostname.length > 0);
 
 // IBMi process priority is different.
 if (!common.isIBMi) {
-  const DUMMY_PRIORITY = 10;
-  os.setPriority(DUMMY_PRIORITY);
+  const { PRIORITY_BELOW_NORMAL, PRIORITY_LOW } = os.constants.priority;
+  // Priority means niceness: higher numeric value <=> lower priority
+  const LOWER_PRIORITY = os.getPriority() < PRIORITY_BELOW_NORMAL ? PRIORITY_BELOW_NORMAL : PRIORITY_LOW;
+  os.setPriority(LOWER_PRIORITY);
   const priority = os.getPriority();
   is.number(priority);
-  assert.strictEqual(priority, DUMMY_PRIORITY);
+  assert.strictEqual(priority, LOWER_PRIORITY);
 }
 
 // On IBMi, os.uptime() returns 'undefined'
@@ -97,20 +102,17 @@ if (!common.isIBMi) {
   assert.ok(uptime > 0);
 }
 
-if (!common.isAndroid && !common.isIOS) {
-  // API is inconsistent on mobile.
-  const cpus = os.cpus();
-  is.array(cpus);
-  assert.ok(cpus.length > 0);
-  for (const cpu of cpus) {
-    assert.strictEqual(typeof cpu.model, 'string');
-    assert.strictEqual(typeof cpu.speed, 'number');
-    assert.strictEqual(typeof cpu.times.user, 'number');
-    assert.strictEqual(typeof cpu.times.nice, 'number');
-    assert.strictEqual(typeof cpu.times.sys, 'number');
-    assert.strictEqual(typeof cpu.times.idle, 'number');
-    assert.strictEqual(typeof cpu.times.irq, 'number');
-  }
+const cpus = os.cpus();
+is.array(cpus);
+assert.ok(cpus.length > 0);
+for (const cpu of cpus) {
+  assert.strictEqual(typeof cpu.model, 'string');
+  assert.strictEqual(typeof cpu.speed, 'number');
+  assert.strictEqual(typeof cpu.times.user, 'number');
+  assert.strictEqual(typeof cpu.times.nice, 'number');
+  assert.strictEqual(typeof cpu.times.sys, 'number');
+  assert.strictEqual(typeof cpu.times.idle, 'number');
+  assert.strictEqual(typeof cpu.times.irq, 'number');
 }
 
 const type = os.type();
@@ -182,15 +184,13 @@ const netmaskToCIDRSuffixMap = new Map(Object.entries({
   'ffff:ffff:ffff:ffff:ffff:ffff:ffff:ffff': 128
 }));
 
-Object.values(interfaces)
-  .flat(Infinity)
-  .map((v) => ({ v, mask: netmaskToCIDRSuffixMap.get(v.netmask) }))
-  .forEach(({ v, mask }) => {
-    assert.ok('cidr' in v, `"cidr" prop not found in ${inspect(v)}`);
-    if (mask) {
-      assert.strictEqual(v.cidr, `${v.address}/${mask}`);
-    }
-  });
+for (const v of Object.values(interfaces).flat(Infinity)) {
+  assert.ok('cidr' in v, `"cidr" prop not found in ${inspect(v)}`);
+  const mask = netmaskToCIDRSuffixMap.get(v.netmask);
+  if (mask) {
+    assert.strictEqual(v.cidr, `${v.address}/${mask}`);
+  }
+}
 
 const EOL = os.EOL;
 if (common.isWindows) {
@@ -253,7 +253,7 @@ assert.strictEqual(`${os.homedir}`, os.homedir());
 assert.strictEqual(`${os.release}`, os.release());
 assert.strictEqual(`${os.type}`, os.type());
 assert.strictEqual(`${os.endianness}`, os.endianness());
-assert.strictEqual(`${os.tmpdir}`, os.tmpdir());
+assert.strictEqual(`${os.tmpdir}`, os.tmpdir()); // eslint-disable-line no-restricted-syntax
 assert.strictEqual(`${os.arch}`, os.arch());
 assert.strictEqual(`${os.platform}`, os.platform());
 assert.strictEqual(`${os.version}`, os.version());

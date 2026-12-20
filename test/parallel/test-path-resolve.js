@@ -24,6 +24,8 @@ const resolveTests = [
      [['c:/ignore', 'd:\\a/b\\c/d', '\\e.exe'], 'd:\\e.exe'],
      [['c:/ignore', 'c:/some/file'], 'c:\\some\\file'],
      [['d:/ignore', 'd:some/dir//'], 'd:\\ignore\\some\\dir'],
+     [[], process.cwd()],
+     [[''], process.cwd()],
      [['.'], process.cwd()],
      [['//server/share', '..', 'relative\\'], '\\\\server\\share\\relative'],
      [['c:/', '//'], 'c:\\'],
@@ -33,6 +35,8 @@ const resolveTests = [
      [['c:/', '///some//dir'], 'c:\\some\\dir'],
      [['C:\\foo\\tmp.3\\', '..\\tmp.3\\cycles\\root.js'],
       'C:\\foo\\tmp.3\\cycles\\root.js'],
+     [['\\\\.\\PHYSICALDRIVE0'], '\\\\.\\PHYSICALDRIVE0'],
+     [['\\\\?\\PHYSICALDRIVE0'], '\\\\?\\PHYSICALDRIVE0'],
     ],
   ],
   [ path.posix.resolve,
@@ -40,6 +44,8 @@ const resolveTests = [
     [[['/var/lib', '../', 'file/'], '/var/file'],
      [['/var/lib', '/../', 'file/'], '/file'],
      [['a/b/c/', '../../..'], posixyCwd],
+     [[], posixyCwd],
+     [[''], posixyCwd],
      [['.'], posixyCwd],
      [['/some/dir', '.', '/absolute/'], '/absolute'],
      [['/foo/tmp.3/', '../tmp.3/cycles/root.js'], '/foo/tmp.3/cycles/root.js'],
@@ -64,6 +70,15 @@ resolveTests.forEach(([resolve, tests]) => {
   });
 });
 assert.strictEqual(failures.length, 0, failures.join('\n'));
+
+for (const resolve of [path.posix.resolve, path.win32.resolve]) {
+  assert.throws(() => resolve('a', 1), {
+    code: 'ERR_INVALID_ARG_TYPE',
+    name: 'TypeError',
+    message: 'The "paths[1]" argument must be of type string. ' +
+             'Received type number (1)',
+  });
+}
 
 if (common.isWindows) {
   // Test resolving the current Windows drive letter from a spawned process.

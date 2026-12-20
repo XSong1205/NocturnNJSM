@@ -1,40 +1,29 @@
 'use strict';
 const common = require('../common');
-const ArrayStream = require('../common/arraystream');
 const assert = require('assert');
-const repl = require('repl');
+const { startNewREPLServer } = require('../common/repl');
+const { stripVTControlCharacters } = require('util');
+
 const input = ['const foo = {', '};', 'foo'];
 
 function run({ useColors }) {
-  const inputStream = new ArrayStream();
-  const outputStream = new ArrayStream();
-  let output = '';
+  const { replServer, output } = startNewREPLServer({ useColors });
 
-  outputStream.write = (data) => { output += data.replace('\r', ''); };
+  replServer.on('exit', common.mustCall(() => {
+    // The output contains various escape codes, including
+    // screen clears and others, so we trim them all to
+    // simplify this test.
+    const actual = stripVTControlCharacters(output.accumulator);
 
-  const r = repl.start({
-    prompt: '',
-    input: inputStream,
-    output: outputStream,
-    terminal: true,
-    useColors
-  });
+    const firstStatementIdx = actual.indexOf(input.slice(0, 1).join('\n| '));
+    assert(firstStatementIdx > -1);
 
-  r.on('exit', common.mustCall(() => {
-    const actual = output.split('\n');
-
-    // Validate the output, which contains terminal escape codes.
-    assert.strictEqual(actual.length, 6);
-    assert.ok(actual[0].endsWith(input[0]));
-    assert.ok(actual[1].includes('... '));
-    assert.ok(actual[1].endsWith(input[1]));
-    assert.ok(actual[2].includes('undefined'));
-    assert.ok(actual[3].endsWith(input[2]));
-    assert.strictEqual(actual[4], '{}');
+    assert(actual.slice(firstStatementIdx).includes('undefined'));
+    assert(actual.slice(firstStatementIdx).includes('foo'));
   }));
 
-  inputStream.run(input);
-  r.close();
+  input.forEach((line) => replServer.write(`${line}\n`));
+  replServer.close();
 }
 
 run({ useColors: true });

@@ -104,10 +104,10 @@ const { once } = require('events');
     name: 'AbortError',
   }).then(common.mustCall());
 
-  setImmediate(() => {
+  setImmediate(common.mustCall(() => {
     ac.abort();
     assert.strictEqual(calls, 2);
-  });
+  }));
 }
 
 {
@@ -136,4 +136,13 @@ const { once } = require('events');
   });
   // Check that map isn't getting called.
   stream.forEach(() => true);
+}
+
+{
+  // Already aborted AbortSignal on an empty stream
+  assert.rejects(Readable.from([]).forEach(common.mustNotCall(), {
+    signal: AbortSignal.abort(),
+  }), {
+    name: 'AbortError',
+  }).then(common.mustCall());
 }

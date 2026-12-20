@@ -5,13 +5,6 @@ if (!common.hasCrypto)
   common.skip('missing crypto');
 const http2 = require('http2');
 const assert = require('assert');
-const path = require('path');
-
-if (common.isIOS || common.isAndroid) {
-  // Change the working dir for what would be expected of the test framework
-  // running in a Desktop environment.
-  process.chdir(path.join(__dirname, '..', '..'));
-}
 
 const server = http2.createServer();
 server.on('stream', (stream) => {
@@ -31,7 +24,7 @@ server.on('stream', (stream) => {
     statCheck: common.mustNotCall()
   });
 });
-server.listen(0, () => {
+server.listen(0, common.mustCall(() => {
 
   const client = http2.connect(`http://localhost:${server.address().port}`);
   const req = client.request();
@@ -45,4 +38,4 @@ server.listen(0, () => {
     server.close();
   }));
   req.end();
-});
+}));

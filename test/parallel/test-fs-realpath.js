@@ -23,9 +23,11 @@
 const common = require('../common');
 const fixtures = require('../common/fixtures');
 const tmpdir = require('../common/tmpdir');
+const { isMainThread } = require('worker_threads');
 
-if (!common.isMainThread)
+if (!isMainThread) {
   common.skip('process.chdir is not available in Workers');
+}
 
 const assert = require('assert');
 const fs = require('fs');
@@ -42,8 +44,9 @@ let root = '/';
 let assertEqualPath = assert.strictEqual;
 if (common.isWindows) {
   // Something like "C:\\"
-  root = process.cwd().substr(0, 3);
+  root = process.cwd().slice(0, 3);
   assertEqualPath = function(path_left, path_right, message) {
+    // eslint-disable-next-line node-core/must-call-assert
     assert
       .strictEqual(path_left.toLowerCase(), path_right.toLowerCase(), message);
   };
@@ -256,13 +259,7 @@ function test_cyclic_link_overprotection(realpath, realpathSync, callback) {
   const folder = `${cycles}/folder`;
   const link = `${folder}/cycles`;
   let testPath = cycles;
-  if (common.isAndroid) {
-    // MAXSYMLINKS is defined as 8 in the NDK, so we can only test up to that
-    // value for Android.
-    testPath += '/folder/cycles'.repeat(8);
-  } else {
-    testPath += '/folder/cycles'.repeat(10);
-  }
+  testPath += '/folder/cycles'.repeat(10);
   try { fs.unlinkSync(link); } catch {
     // Continue regardless of error.
   }
@@ -373,7 +370,7 @@ function test_deep_symlink_mix(realpath, realpathSync, callback) {
 function test_non_symlinks(realpath, realpathSync, callback) {
   console.log('test_non_symlinks');
   const entrydir = path.dirname(tmpAbsDir);
-  const entry = `${tmpAbsDir.substr(entrydir.length + 1)}/cycles/root.js`;
+  const entry = `${tmpAbsDir.slice(entrydir.length + 1)}/cycles/root.js`;
   const expected = `${tmpAbsDir}/cycles/root.js`;
   const origcwd = process.cwd();
   process.chdir(entrydir);
@@ -433,15 +430,13 @@ function test_up_multiple(realpath, realpathSync, cb) {
   assertEqualPath(realpathSync(abedabeda), abedabeda_real);
   assertEqualPath(realpathSync(abedabed), abedabed_real);
 
-  realpath(abedabeda, function(er, real) {
-    assert.ifError(er);
+  realpath(abedabeda, common.mustSucceed((real) => {
     assertEqualPath(abedabeda_real, real);
-    realpath(abedabed, function(er, real) {
-      assert.ifError(er);
+    realpath(abedabed, common.mustSucceed((real) => {
       assertEqualPath(abedabed_real, real);
       cb();
-    });
-  });
+    }));
+  }));
 }
 
 
@@ -476,15 +471,13 @@ function test_up_multiple_with_null_options(realpath, realpathSync, cb) {
   assertEqualPath(realpathSync(abedabeda), abedabeda_real);
   assertEqualPath(realpathSync(abedabed), abedabed_real);
 
-  realpath(abedabeda, null, function(er, real) {
-    assert.ifError(er);
+  realpath(abedabeda, null, common.mustSucceed((real) => {
     assertEqualPath(abedabeda_real, real);
-    realpath(abedabed, null, function(er, real) {
-      assert.ifError(er);
+    realpath(abedabed, null, common.mustSucceed((real) => {
       assertEqualPath(abedabed_real, real);
       cb();
-    });
-  });
+    }));
+  }));
 }
 
 // Absolute symlinks with children.
@@ -552,19 +545,17 @@ function test_abs_with_kids(realpath, realpathSync, cb) {
 
 function test_root(realpath, realpathSync, cb) {
   assertEqualPath(root, realpathSync('/'));
-  realpath('/', function(err, result) {
-    assert.ifError(err);
+  realpath('/', common.mustSucceed((result) => {
     assertEqualPath(root, result);
     cb();
-  });
+  }));
 }
 
 function test_root_with_null_options(realpath, realpathSync, cb) {
-  realpath('/', null, function(err, result) {
-    assert.ifError(err);
+  realpath('/', null, common.mustSucceed((result) => {
     assertEqualPath(root, result);
     cb();
-  });
+  }));
 }
 
 // ----------------------------------------------------------------------------

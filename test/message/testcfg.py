@@ -33,6 +33,7 @@ import re
 from functools import reduce
 
 FLAGS_PATTERN = re.compile(r"//\s+Flags:(.*)")
+ENV_PATTERN = re.compile(r"//\s+Env:(.*)")
 
 class MessageTestCase(test.TestCase):
 
@@ -46,10 +47,8 @@ class MessageTestCase(test.TestCase):
     self.parallel = True
 
   def IgnoreLine(self, str):
-    """Ignore empty lines and valgrind output and warnings."""
-    # nodejs-mobile patch
+    """Ignore empty lines and valgrind output."""
     if not str.strip(): return True
-    elif str.startswith('Warning: disabling flag --expose_wasm'): return True
     else: return str.startswith('==') or str.startswith('**')
 
   def IsFailureOutput(self, output):
@@ -91,20 +90,33 @@ class MessageTestCase(test.TestCase):
         return True
     return False
 
+  def _parse_source_env(self, source):
+    env_match = ENV_PATTERN.search(source)
+    env = {}
+    if env_match:
+      for env_pair in env_match.group(1).strip().split():
+        var, value = env_pair.split('=')
+        env[var] = value
+    return env
+
   def GetLabel(self):
     return "%s %s" % (self.mode, self.GetName())
 
   def GetName(self):
     return self.path[-1]
 
-  def GetCommand(self):
+  def GetRunConfiguration(self):
     result = [self.config.context.GetVm(self.arch, self.mode)]
     source = open(self.file).read()
     flags_match = FLAGS_PATTERN.search(source)
+    envs = self._parse_source_env(source)
     if flags_match:
       result += flags_match.group(1).strip().split()
     result.append(self.file)
-    return result
+    return {
+        'command': result,
+        'envs': envs
+    }
 
   def GetSource(self):
     return (open(self.file).read()
@@ -126,11 +138,10 @@ class MessageTestConfiguration(test.TestConfiguration):
     for tst in all_tests:
       if self.Contains(path, tst):
         file_path = join(self.root, reduce(join, tst[1:], ''))
-        test_name = tst[:-1] + [os.path.splitext(tst[-1])[0]]
         output_path = file_path[:file_path.rfind('.')] + '.out'
         if not exists(output_path):
           raise Exception("Could not find %s" % output_path)
-        result.append(MessageTestCase(test_name, file_path, output_path,
+        result.append(MessageTestCase(tst, file_path, output_path,
                                       arch, mode, self.context, self))
     return result
 
