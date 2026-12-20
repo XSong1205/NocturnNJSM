@@ -55,6 +55,8 @@ Run (example arguments):
 
 When done, each built shared library will be placed in `out_android/$(ARCHITECTURE)/libnode.so`.
 
+The build script links `libnode.so` with `-Wl,-z,max-page-size=16384` so that the load segments work on Android devices using 16 KB memory pages. After building, verify a produced library with `python3 tools/check_android_16kb.py <ndk-path> out_android/*/libnode.so`; CI runs the same check for every Android architecture.
+
 ### 2b) Configure and build manually:
 Run the `android-configure` script to configure the build with the path to the downloaded NDK and the desired target architecture.
 

@@ -2,6 +2,10 @@
 
 set -e
 
+# Android 15+ devices may use 16 KB memory pages. Keep every output ABI's
+# shared-library load segments aligned for those devices.
+export LDFLAGS="${LDFLAGS:+$LDFLAGS }-Wl,-z,max-page-size=16384"
+
 ROOT=${PWD}
 
 if [ $# -lt 2 ]; then
