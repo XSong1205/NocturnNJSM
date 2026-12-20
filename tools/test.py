@@ -1754,6 +1754,11 @@ def Main():
         'asan': get_asan_state(vm, context),
         'pointer_compression': get_pointer_compression_state(vm, context),
       }
+      # nodejs-mobile patch: the device runner supplies the target system.
+      if arch.lower() == 'android':
+        env['system'] = 'android'
+      elif arch.lower() == 'ios':
+        env['system'] = 'ios'
       for path in paths:
         test_list = root.ListTests([], path, context, arch, mode)
         unclassified_tests += test_list

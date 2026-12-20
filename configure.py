@@ -1315,6 +1315,11 @@ parser.add_argument('--use-ccache-win',
     dest='use_ccache_win',
     default=None,
     help='Use ccache for compiling on Windows. ')
+parser.add_argument('--ios-simulator',
+    action='store_true',
+    dest='ios_simulator',
+    default=None,
+    help=argparse.SUPPRESS)
 
 (options, args) = parser.parse_known_args()
 
@@ -1950,6 +1955,9 @@ def configure_node_cctest_sources(o):
     SearchFiles('test/cctest', 'h')
 
 def configure_node(o):
+  if options.dest_os == 'ios':
+    o['variables']['OS'] = 'ios'
+    o['variables']['iossim'] = b(options.ios_simulator)
   if options.dest_os == 'android':
     o['variables']['OS'] = 'android'
   o['variables']['node_enable_experimentals'] = b(options.enable_all_experimentals)

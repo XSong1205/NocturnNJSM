@@ -232,6 +232,14 @@
           'defines': [
             'HAVE_ARPA_INET_H',
             'HAVE_NETINET_IN_H',
+            # nodejs-mobile patch: flag required for nghttp3_unreachable.c
+            'HAVE_UNISTD_H',
+          ],
+        }],
+        # nodejs-mobile patch: flag requires for nghttp3_unreachable.c
+        ['OS=="ios"', {
+          'defines': [
+            'HAVE_UNISTD_H',
           ],
         }],
       ],

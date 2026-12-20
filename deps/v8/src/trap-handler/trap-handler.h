@@ -15,17 +15,23 @@
 
 namespace v8::internal::trap_handler {
 
+// nodejs-mobile: only the x64 iOS Simulator needs V8's trap handler.
+// Keep it disabled on iOS devices and on Android.
+#if V8_TARGET_ARCH_X64 && V8_TARGET_OS_IOS
+#define V8_TRAP_HANDLER_SUPPORTED true
 // X64 on Linux, Windows, MacOS, FreeBSD.
-#if V8_HOST_ARCH_X64 && V8_TARGET_ARCH_X64 &&                        \
-    ((V8_OS_LINUX && !V8_OS_ANDROID) || V8_OS_WIN || V8_OS_DARWIN || \
-     V8_OS_FREEBSD)
+#elif V8_HOST_ARCH_X64 && V8_TARGET_ARCH_X64 &&                        \
+    ((V8_OS_LINUX && !V8_OS_ANDROID) || V8_OS_WIN ||                  \
+     (V8_OS_DARWIN && !V8_TARGET_OS_IOS) || V8_OS_FREEBSD)
 #define V8_TRAP_HANDLER_SUPPORTED true
 // Arm64 native on Linux, Windows, MacOS.
 #elif V8_TARGET_ARCH_ARM64 && V8_HOST_ARCH_ARM64 && \
-    ((V8_OS_LINUX && !V8_OS_ANDROID) || V8_OS_WIN || V8_OS_DARWIN)
+    ((V8_OS_LINUX && !V8_OS_ANDROID) || V8_OS_WIN || \
+     (V8_OS_DARWIN && !V8_TARGET_OS_IOS))
 #define V8_TRAP_HANDLER_SUPPORTED true
 // For Linux and Mac, enable the simulator when it's been requested.
-#if USE_SIMULATOR && ((V8_OS_LINUX && !V8_OS_ANDROID) || V8_OS_DARWIN)
+#if USE_SIMULATOR && ((V8_OS_LINUX && !V8_OS_ANDROID) || \
+                     (V8_OS_DARWIN && !V8_TARGET_OS_IOS))
 #define V8_TRAP_HANDLER_VIA_SIMULATOR
 #endif
 // Arm64 simulator on x64 on Linux, Mac, or Windows.
@@ -35,7 +41,7 @@ namespace v8::internal::trap_handler {
 // (MSVC #defines _MSC_VER, but so does Clang when targeting Windows, hence
 // the check for __clang__.)
 #elif V8_TARGET_ARCH_ARM64 && V8_HOST_ARCH_X64 && \
-    (V8_OS_LINUX || V8_OS_DARWIN || V8_OS_WIN) && \
+    (V8_OS_LINUX || (V8_OS_DARWIN && !V8_TARGET_OS_IOS) || V8_OS_WIN) && \
     (!defined(_MSC_VER) || defined(__clang__))
 #define V8_TRAP_HANDLER_VIA_SIMULATOR
 #define V8_TRAP_HANDLER_SUPPORTED true
@@ -54,7 +60,6 @@ namespace v8::internal::trap_handler {
 #elif V8_TARGET_ARCH_RISCV64 && V8_HOST_ARCH_X64 && V8_OS_LINUX
 #define V8_TRAP_HANDLER_VIA_SIMULATOR
 #define V8_TRAP_HANDLER_SUPPORTED true
-// Everything else is unsupported.
 #else
 #define V8_TRAP_HANDLER_SUPPORTED false
 #endif

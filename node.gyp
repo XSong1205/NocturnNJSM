@@ -1189,8 +1189,13 @@
             }],
           ],
           }, {
-          'sources': [
-            'src/node_snapshot_stub.cc'
+          # nodejs-mobile patch: static iOS libraries select the stub explicitly.
+          'conditions': [
+            [ 'not (node_target_type=="static_library" and OS=="ios")', {
+              'sources': [
+                'src/node_snapshot_stub.cc'
+              ],
+            }],
           ],
         }],
         [ 'node_shared=="true"', {
@@ -1226,6 +1231,12 @@
             'LD_DYLIB_INSTALL_NAME':
               '@rpath/lib<(node_core_target_name).<(shlib_suffix)'
           },
+        }],
+        # nodejs-mobile patch: Node 26 generates snapshots for the shared library by default.
+        [ 'node_target_type=="static_library" and OS=="ios"', {
+          'sources': [
+            'src/node_snapshot_stub.cc',
+          ],
         }],
         ['node_shared=="true" and OS in "aix os400"', {
           'ldflags': ['--shared'],
@@ -1396,6 +1407,12 @@
       'sources': [ '<@(node_cctest_sources)' ],
 
       'conditions': [
+        # nodejs-mobile patch: cctest is not linked for a static iOS library.
+        [ 'not (node_target_type=="static_library" and OS=="ios")', {
+          'sources': [
+            'src/node_snapshot_stub.cc',
+          ],
+        }],
         [ 'node_shared_gtest=="false"', {
           'dependencies': [
             'deps/googletest/googletest.gyp:gtest',
@@ -1457,8 +1474,8 @@
         ['OS=="solaris"', {
           'ldflags': [ '-I<(SHARED_INTERMEDIATE_DIR)' ]
         }],
-        # Skip cctest while building shared lib node for Windows
-        [ 'OS=="win" and node_shared=="true"', {
+        # Skip cctest while building shared lib node for Windows and mobile
+        [ 'OS in ("win", "android") and node_shared=="true"', {
           'type': 'none',
         }],
         [ 'node_shared=="true"', {
@@ -1724,7 +1741,7 @@
       'defines!': [ 'BUILDING_NODE_EXTENSION' ],
 
       'sources': [
-        'src/node_snapshot_stub.cc',
+        # nodejs-mobile patch: moved `node_snapshot_stub.cc` to the `not` below
         'tools/snapshot/node_mksnapshot.cc',
       ],
 
@@ -1735,6 +1752,12 @@
       },
 
       'conditions': [
+        # nodejs-mobile patch: node_mksnapshot is not a target of the static iOS library.
+        [ 'not (node_target_type=="static_library" and OS=="ios")', {
+          'sources': [
+            'src/node_snapshot_stub.cc',
+          ],
+        }],
         ['node_write_snapshot_as_array_literals=="true"', {
           'defines': [ 'NODE_MKSNAPSHOT_USE_ARRAY_LITERALS=1' ],
         }],
