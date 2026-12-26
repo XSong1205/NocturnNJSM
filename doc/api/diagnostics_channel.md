@@ -5,7 +5,9 @@ added:
   - v15.1.0
   - v14.17.0
 changes:
-  - version: v18.13.0
+  - version:
+      - v19.2.0
+      - v18.13.0
     pr-url: https://github.com/nodejs/node/pull/45290
     description: diagnostics_channel is now Stable.
 -->
@@ -162,6 +164,7 @@ const channel = diagnostics_channel.channel('my-channel');
 <!-- YAML
 added:
  - v18.7.0
+ - v16.17.0
 -->
 
 * `name` {string|symbol} The channel name
@@ -194,6 +197,7 @@ diagnostics_channel.subscribe('my-channel', (message, name) => {
 <!-- YAML
 added:
  - v18.7.0
+ - v16.17.0
 -->
 
 * `name` {string|symbol} The channel name
@@ -231,6 +235,7 @@ diagnostics_channel.unsubscribe('my-channel', onMessage);
 
 <!-- YAML
 added:
+ - v19.9.0
  - v18.19.0
 -->
 
@@ -368,10 +373,16 @@ channel.publish({
 added:
  - v15.1.0
  - v14.17.0
-deprecated: v18.7.0
+changes:
+  - version: v22.20.0
+    pr-url: https://github.com/nodejs/node/pull/59758
+    description: Deprecation revoked.
+  - version:
+    - v18.7.0
+    - v16.17.0
+    pr-url: https://github.com/nodejs/node/pull/44943
+    description: Documentation-only deprecation.
 -->
-
-> Stability: 0 - Deprecated: Use [`diagnostics_channel.subscribe(name, onMessage)`][]
 
 * `onMessage` {Function} The handler to receive channel messages
   * `message` {any} The message data
@@ -407,8 +418,15 @@ channel.subscribe((message, name) => {
 added:
  - v15.1.0
  - v14.17.0
-deprecated: v18.7.0
 changes:
+  - version: v22.20.0
+    pr-url: https://github.com/nodejs/node/pull/59758
+    description: Deprecation revoked.
+  - version:
+    - v18.7.0
+    - v16.17.0
+    pr-url: https://github.com/nodejs/node/pull/44943
+    description: Documentation-only deprecation.
   - version:
     - v17.1.0
     - v16.14.0
@@ -416,8 +434,6 @@ changes:
     pr-url: https://github.com/nodejs/node/pull/40433
     description: Added return value. Added to channels without subscribers.
 -->
-
-> Stability: 0 - Deprecated: Use [`diagnostics_channel.unsubscribe(name, onMessage)`][]
 
 * `onMessage` {Function} The previous subscribed handler to remove
 * Returns: {boolean} `true` if the handler was found, `false` otherwise.
@@ -457,6 +473,7 @@ channel.unsubscribe(onMessage);
 
 <!-- YAML
 added:
+ - v19.9.0
  - v18.19.0
 -->
 
@@ -501,6 +518,7 @@ channel.bindStore(store, (data) => {
 
 <!-- YAML
 added:
+ - v19.9.0
  - v18.19.0
 -->
 
@@ -540,6 +558,7 @@ channel.unbindStore(store);
 
 <!-- YAML
 added:
+ - v19.9.0
  - v18.19.0
 -->
 
@@ -559,7 +578,7 @@ applied to transform the message data before it becomes the context value for
 the store. The prior storage context is accessible from within the transform
 function in cases where context linking is required.
 
-The context applied to the store should be accesible in any async code which
+The context applied to the store should be accessible in any async code which
 continues from execution which began during the given function, however
 there are some situations in which [context loss][] may occur.
 
@@ -601,6 +620,7 @@ channel.runStores({ some: 'message' }, () => {
 
 <!-- YAML
 added:
+ - v19.9.0
  - v18.19.0
 -->
 
@@ -618,10 +638,9 @@ dynamically.
 
 <!-- YAML
 added:
+ - v19.9.0
  - v18.19.0
 -->
-
-> Stability: 1 - Experimental
 
 * `subscribers` {Object} Set of [TracingChannel Channels][] subscribers
   * `start` {Function} The [`start` event][] subscriber
@@ -686,10 +705,9 @@ channels.subscribe({
 
 <!-- YAML
 added:
+ - v19.9.0
  - v18.19.0
 -->
-
-> Stability: 1 - Experimental
 
 * `subscribers` {Object} Set of [TracingChannel Channels][] subscribers
   * `start` {Function} The [`start` event][] subscriber
@@ -756,10 +774,9 @@ channels.unsubscribe({
 
 <!-- YAML
 added:
+ - v19.9.0
  - v18.19.0
 -->
-
-> Stability: 1 - Experimental
 
 * `fn` {Function} Function to wrap a trace around
 * `context` {Object} Shared object to correlate events through
@@ -772,6 +789,11 @@ and [`end` event][] around the execution and may produce an [`error` event][]
 if the given function throws an error. This will run the given function using
 [`channel.runStores(context, ...)`][] on the `start` channel which ensures all
 events should have any bound stores set to match this trace context.
+
+To ensure only correct trace graphs are formed, events will only be published
+if subscribers are present prior to starting the trace. Subscriptions which are
+added after the trace begins will not receive future events from that trace,
+only future traces will be seen.
 
 ```mjs
 import diagnostics_channel from 'node:diagnostics_channel';
@@ -801,10 +823,9 @@ channels.traceSync(() => {
 
 <!-- YAML
 added:
+ - v19.9.0
  - v18.19.0
 -->
-
-> Stability: 1 - Experimental
 
 * `fn` {Function} Promise-returning function to wrap a trace around
 * `context` {Object} Shared object to correlate trace events through
@@ -820,6 +841,11 @@ produce an [`error` event][] if the given function throws an error or the
 returned promise rejects. This will run the given function using
 [`channel.runStores(context, ...)`][] on the `start` channel which ensures all
 events should have any bound stores set to match this trace context.
+
+To ensure only correct trace graphs are formed, events will only be published
+if subscribers are present prior to starting the trace. Subscriptions which are
+added after the trace begins will not receive future events from that trace,
+only future traces will be seen.
 
 ```mjs
 import diagnostics_channel from 'node:diagnostics_channel';
@@ -849,29 +875,33 @@ channels.tracePromise(async () => {
 
 <!-- YAML
 added:
+ - v19.9.0
  - v18.19.0
 -->
 
-> Stability: 1 - Experimental
-
 * `fn` {Function} callback using function to wrap a trace around
 * `position` {number} Zero-indexed argument position of expected callback
-* `context` {Object} Shared object to correlate trace events through
+  (defaults to last argument if `undefined` is passed)
+* `context` {Object} Shared object to correlate trace events through (defaults
+  to `{}` if `undefined` is passed)
 * `thisArg` {any} The receiver to be used for the function call
-* `...args` {any} Optional arguments to pass to the function
+* `...args` {any} arguments to pass to the function (must include the callback)
 * Returns: {any} The return value of the given function
 
-Trace a callback-receiving function call. This will always produce a
+Trace a callback-receiving function call. The callback is expected to follow
+the error as first arg convention typically used. This will always produce a
 [`start` event][] and [`end` event][] around the synchronous portion of the
 function execution, and will produce a [`asyncStart` event][] and
 [`asyncEnd` event][] around the callback execution. It may also produce an
-[`error` event][] if the given function throws an error or the returned
-promise rejects. This will run the given function using
+[`error` event][] if the given function throws or the first argument passed to
+the callback is set. This will run the given function using
 [`channel.runStores(context, ...)`][] on the `start` channel which ensures all
 events should have any bound stores set to match this trace context.
 
-The `position` will be -1 by default to indicate the final argument should
-be used as the callback.
+To ensure only correct trace graphs are formed, events will only be published
+if subscribers are present prior to starting the trace. Subscriptions which are
+added after the trace begins will not receive future events from that trace,
+only future traces will be seen.
 
 ```mjs
 import diagnostics_channel from 'node:diagnostics_channel';
@@ -894,7 +924,7 @@ const channels = diagnostics_channel.tracingChannel('my-channel');
 channels.traceCallback((arg1, callback) => {
   // Do something
   callback(null, 'result');
-}, {
+}, 1, {
   some: 'thing',
 }, thisArg, arg1, callback);
 ```
@@ -944,11 +974,45 @@ channels.asyncStart.bindStore(myStore, (data) => {
 });
 ```
 
+#### `tracingChannel.hasSubscribers`
+
+<!-- YAML
+added:
+ - v22.0.0
+-->
+
+* Returns: {boolean} `true` if any of the individual channels has a subscriber,
+  `false` if not.
+
+This is a helper method available on a [`TracingChannel`][] instance to check if
+any of the [TracingChannel Channels][] have subscribers. A `true` is returned if
+any of them have at least one subscriber, a `false` is returned otherwise.
+
+```mjs
+import diagnostics_channel from 'node:diagnostics_channel';
+
+const channels = diagnostics_channel.tracingChannel('my-channel');
+
+if (channels.hasSubscribers) {
+  // Do something
+}
+```
+
+```cjs
+const diagnostics_channel = require('node:diagnostics_channel');
+
+const channels = diagnostics_channel.tracingChannel('my-channel');
+
+if (channels.hasSubscribers) {
+  // Do something
+}
+```
+
 ### TracingChannel Channels
 
 A TracingChannel is a collection of several diagnostics\_channels representing
 specific points in the execution lifecycle of a single traceable action. The
-behaviour is split into five diagnostics\_channels consisting of `start`,
+behavior is split into five diagnostics\_channels consisting of `start`,
 `end`, `asyncStart`, `asyncEnd`, and `error`. A single traceable action will
 share the same event object between all events, this can be helpful for
 managing correlation through a weakmap.
@@ -960,6 +1024,11 @@ With callback-based async functions the `result` will be the second argument
 of the callback while the `error` will either be a thrown error visible in the
 `end` event or the first callback argument in either of the `asyncStart` or
 `asyncEnd` events.
+
+To ensure only correct trace graphs are formed, events should only be published
+if subscribers are present prior to starting the trace. Subscriptions which are
+added after the trace begins should not receive future events from that trace,
+only future traces will be seen.
 
 Tracing channels should follow a naming pattern of:
 
@@ -1040,28 +1109,77 @@ for the sync error and one for the async error.
 
 ### Built-in Channels
 
+#### Console
+
 > Stability: 1 - Experimental
 
-While the diagnostics\_channel API is now considered stable, the built-in
-channels currently available are not. Each channel must be declared stable
-independently.
+##### Event: `'console.log'`
+
+* `args` {any\[]}
+
+Emitted when `console.log()` is called. Receives and array of the arguments
+passed to `console.log()`.
+
+##### Event: `'console.info'`
+
+* `args` {any\[]}
+
+Emitted when `console.info()` is called. Receives and array of the arguments
+passed to `console.info()`.
+
+##### Event: `'console.debug'`
+
+* `args` {any\[]}
+
+Emitted when `console.debug()` is called. Receives and array of the arguments
+passed to `console.debug()`.
+
+##### Event: `'console.warn'`
+
+* `args` {any\[]}
+
+Emitted when `console.warn()` is called. Receives and array of the arguments
+passed to `console.warn()`.
+
+##### Event: `'console.error'`
+
+* `args` {any\[]}
+
+Emitted when `console.error()` is called. Receives and array of the arguments
+passed to `console.error()`.
 
 #### HTTP
 
-`http.client.request.start`
+> Stability: 1 - Experimental
+
+##### Event: `'http.client.request.created'`
+
+* `request` {http.ClientRequest}
+
+Emitted when client creates a request object.
+Unlike `http.client.request.start`, this event is emitted before the request has been sent.
+
+##### Event: `'http.client.request.start'`
 
 * `request` {http.ClientRequest}
 
 Emitted when client starts a request.
 
-`http.client.response.finish`
+##### Event: `'http.client.request.error'`
+
+* `request` {http.ClientRequest}
+* `error` {Error}
+
+Emitted when an error occurs during a client request.
+
+##### Event: `'http.client.response.finish'`
 
 * `request` {http.ClientRequest}
 * `response` {http.IncomingMessage}
 
 Emitted when client receives a response.
 
-`http.server.request.start`
+##### Event: `'http.server.request.start'`
 
 * `request` {http.IncomingMessage}
 * `response` {http.ServerResponse}
@@ -1070,7 +1188,15 @@ Emitted when client receives a response.
 
 Emitted when server receives a request.
 
-`http.server.response.finish`
+##### Event: `'http.server.response.created'`
+
+* `request` {http.IncomingMessage}
+* `response` {http.ServerResponse}
+
+Emitted when server creates a response.
+The event is emitted before the response is sent.
+
+##### Event: `'http.server.response.finish'`
 
 * `request` {http.IncomingMessage}
 * `response` {http.ServerResponse}
@@ -1079,23 +1205,234 @@ Emitted when server receives a request.
 
 Emitted when server sends a response.
 
-`net.client.socket`
+#### HTTP/2
 
-* `socket` {net.Socket}
+> Stability: 1 - Experimental
 
-Emitted when a new TCP or pipe client socket is created.
+##### Event: `'http2.client.stream.created'`
 
-`net.server.socket`
+* `stream` {ClientHttp2Stream}
+* `headers` {HTTP/2 Headers Object}
+
+Emitted when a stream is created on the client.
+
+##### Event: `'http2.client.stream.start'`
+
+* `stream` {ClientHttp2Stream}
+* `headers` {HTTP/2 Headers Object}
+
+Emitted when a stream is started on the client.
+
+##### Event: `'http2.client.stream.error'`
+
+* `stream` {ClientHttp2Stream}
+* `error` {Error}
+
+Emitted when an error occurs during the processing of a stream on the client.
+
+##### Event: `'http2.client.stream.finish'`
+
+* `stream` {ClientHttp2Stream}
+* `headers` {HTTP/2 Headers Object}
+* `flags` {number}
+
+Emitted when a stream is received on the client.
+
+##### Event: `'http2.client.stream.bodyChunkSent'`
+
+* `stream` {ClientHttp2Stream}
+* `writev` {boolean}
+* `data` {Buffer | string | Buffer\[] | Object\[]}
+  * `chunk` {Buffer|string}
+  * `encoding` {string}
+* `encoding` {string}
+
+Emitted when a chunk of the client stream body is being sent.
+
+##### Event: `'http2.client.stream.bodySent'`
+
+* `stream` {ClientHttp2Stream}
+
+Emitted after the client stream body has been fully sent.
+
+##### Event: `'http2.client.stream.close'`
+
+* `stream` {ClientHttp2Stream}
+
+Emitted when a stream is closed on the client. The HTTP/2 error code used when
+closing the stream can be retrieved using the `stream.rstCode` property.
+
+##### Event: `'http2.server.stream.created'`
+
+* `stream` {ServerHttp2Stream}
+* `headers` {HTTP/2 Headers Object}
+
+Emitted when a stream is created on the server.
+
+##### Event: `'http2.server.stream.start'`
+
+* `stream` {ServerHttp2Stream}
+* `headers` {HTTP/2 Headers Object}
+
+Emitted when a stream is started on the server.
+
+##### Event: `'http2.server.stream.error'`
+
+* `stream` {ServerHttp2Stream}
+* `error` {Error}
+
+Emitted when an error occurs during the processing of a stream on the server.
+
+##### Event: `'http2.server.stream.finish'`
+
+* `stream` {ServerHttp2Stream}
+* `headers` {HTTP/2 Headers Object}
+* `flags` {number}
+
+Emitted when a stream is sent on the server.
+
+##### Event: `'http2.server.stream.close'`
+
+* `stream` {ServerHttp2Stream}
+
+Emitted when a stream is closed on the server. The HTTP/2 error code used when
+closing the stream can be retrieved using the `stream.rstCode` property.
+
+#### Modules
+
+> Stability: 1 - Experimental
+
+##### Event: `'module.require.start'`
+
+* `event` {Object} containing the following properties
+  * `id` Argument passed to `require()`. Module name.
+  * `parentFilename` Name of the module that attempted to require(id).
+
+Emitted when `require()` is executed. See [`start` event][].
+
+##### Event: `'module.require.end'`
+
+* `event` {Object} containing the following properties
+  * `id` Argument passed to `require()`. Module name.
+  * `parentFilename` Name of the module that attempted to require(id).
+
+Emitted when a `require()` call returns. See [`end` event][].
+
+##### Event: `'module.require.error'`
+
+* `event` {Object} containing the following properties
+  * `id` Argument passed to `require()`. Module name.
+  * `parentFilename` Name of the module that attempted to require(id).
+* `error` {Error}
+
+Emitted when a `require()` throws an error. See [`error` event][].
+
+##### Event: `'module.import.asyncStart'`
+
+* `event` {Object} containing the following properties
+  * `id` Argument passed to `import()`. Module name.
+  * `parentURL` URL object of the module that attempted to import(id).
+
+Emitted when `import()` is invoked. See [`asyncStart` event][].
+
+##### Event: `'module.import.asyncEnd'`
+
+* `event` {Object} containing the following properties
+  * `id` Argument passed to `import()`. Module name.
+  * `parentURL` URL object of the module that attempted to import(id).
+
+Emitted when `import()` has completed. See [`asyncEnd` event][].
+
+##### Event: `'module.import.error'`
+
+* `event` {Object} containing the following properties
+  * `id` Argument passed to `import()`. Module name.
+  * `parentURL` URL object of the module that attempted to import(id).
+* `error` {Error}
+
+Emitted when a `import()` throws an error. See [`error` event][].
+
+#### NET
+
+> Stability: 1 - Experimental
+
+##### Event: `'net.client.socket'`
+
+* `socket` {net.Socket|tls.TLSSocket}
+
+Emitted when a new TCP or pipe client socket connection is created.
+
+##### Event: `'net.server.socket'`
 
 * `socket` {net.Socket}
 
 Emitted when a new TCP or pipe connection is received.
 
-`udp.socket`
+##### Event: `'tracing:net.server.listen:asyncStart'`
+
+* `server` {net.Server}
+* `options` {Object}
+
+Emitted when [`net.Server.listen()`][] is invoked, before the port or pipe is actually setup.
+
+##### Event: `'tracing:net.server.listen:asyncEnd'`
+
+* `server` {net.Server}
+
+Emitted when [`net.Server.listen()`][] has completed and thus the server is ready to accept connection.
+
+##### Event: `'tracing:net.server.listen:error'`
+
+* `server` {net.Server}
+* `error` {Error}
+
+Emitted when [`net.Server.listen()`][] is returning an error.
+
+#### UDP
+
+> Stability: 1 - Experimental
+
+##### Event: `'udp.socket'`
 
 * `socket` {dgram.Socket}
 
 Emitted when a new UDP socket is created.
+
+#### Process
+
+> Stability: 1 - Experimental
+
+<!-- YAML
+added: v16.18.0
+-->
+
+##### Event: `'child_process'`
+
+* `process` {ChildProcess}
+
+Emitted when a new process is created.
+
+##### Event: `'execve'`
+
+* `execPath` {string}
+* `args` {string\[]}
+* `env` {string\[]}
+
+Emitted when [`process.execve()`][] is invoked.
+
+#### Worker Thread
+
+> Stability: 1 - Experimental
+
+<!-- YAML
+added: v16.18.0
+-->
+
+##### Event: `'worker_threads'`
+
+* `worker` {Worker}
+
+Emitted when a new thread is created.
 
 [TracingChannel Channels]: #tracingchannel-channels
 [`'uncaughtException'`]: process.md#event-uncaughtexception
@@ -1109,8 +1446,9 @@ Emitted when a new UDP socket is created.
 [`diagnostics_channel.channel(name)`]: #diagnostics_channelchannelname
 [`diagnostics_channel.subscribe(name, onMessage)`]: #diagnostics_channelsubscribename-onmessage
 [`diagnostics_channel.tracingChannel()`]: #diagnostics_channeltracingchannelnameorchannels
-[`diagnostics_channel.unsubscribe(name, onMessage)`]: #diagnostics_channelunsubscribename-onmessage
 [`end` event]: #endevent
 [`error` event]: #errorevent
+[`net.Server.listen()`]: net.md#serverlisten
+[`process.execve()`]: process.md#processexecvefile-args-env
 [`start` event]: #startevent
 [context loss]: async_context.md#troubleshooting-context-loss

@@ -3,7 +3,7 @@
 
 const common = require('../common');
 
-if (common.isPi) {
+if (common.isPi()) {
   common.skip('Too slow for Raspberry Pi devices');
 }
 
@@ -28,6 +28,34 @@ const env = {
   ...process.env,
   NODE_DEBUG_NATIVE: 'diagnostics',
 };
+
+{
+  tmpdir.refresh();
+  const allowed = tmpdir.resolve('allowed');
+  const denied = tmpdir.resolve('denied');
+  fs.mkdirSync(allowed);
+  fs.mkdirSync(denied);
+  const child = spawnSync(process.execPath, [
+    '--permission',
+    '--allow-fs-read=*',
+    `--allow-fs-write=${allowed}`,
+    '--max-old-space-size=50',
+    // Reach the heap limit inside a GC, where V8 does not allow JavaScript.
+    '--single-threaded-gc',
+    fixtures.path('workload', 'grow-and-set-near-heap-limit.js'),
+  ], {
+    cwd: allowed,
+    env: {
+      ...env,
+      limit: 1,
+      TEST_CWD: denied,
+    },
+  });
+  const stderr = child.stderr.toString();
+  assert.strictEqual(child.status, 1);
+  assert.match(stderr, /ERR_ACCESS_DENIED/);
+  assert.deepStrictEqual(fs.readdirSync(denied), []);
+}
 
 {
   console.log('\nTesting set by cmd option and api');

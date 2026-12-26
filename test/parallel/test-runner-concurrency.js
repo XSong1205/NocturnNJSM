@@ -4,7 +4,6 @@ const tmpdir = require('../common/tmpdir');
 const fixtures = require('../common/fixtures');
 const { describe, it, test } = require('node:test');
 const assert = require('node:assert');
-const path = require('node:path');
 const fs = require('node:fs/promises');
 const os = require('node:os');
 const timers = require('node:timers/promises');
@@ -87,10 +86,8 @@ describe('concurrency: true implies Infinity', { concurrency: true }, () => {
   });
 }
 
-// nodejs-mobile patch: spawnPromisified is not available
-/*
 test('--test multiple files', { skip: os.availableParallelism() < 3 }, async () => {
-  await fs.writeFile(path.resolve(tmpdir.path, 'test-runner-concurrency'), '');
+  await fs.writeFile(tmpdir.resolve('test-runner-concurrency'), '');
   const { code, stderr } = await common.spawnPromisified(process.execPath, [
     '--test',
     fixtures.path('test-runner', 'concurrency', 'a.mjs'),
@@ -99,4 +96,3 @@ test('--test multiple files', { skip: os.availableParallelism() < 3 }, async () 
   assert.strictEqual(stderr, '');
   assert.strictEqual(code, 0);
 });
-*/

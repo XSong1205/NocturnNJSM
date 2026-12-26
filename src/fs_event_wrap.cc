@@ -24,7 +24,10 @@
 #include "handle_wrap.h"
 #include "node.h"
 #include "node_external_reference.h"
+#include "permission/permission.h"
 #include "string_bytes.h"
+
+#include <string>
 
 namespace node {
 
@@ -73,6 +76,9 @@ class FSEventWrap: public HandleWrap {
 
   uv_fs_event_t handle_;
   enum encoding encoding_ = kDefaultEncoding;
+  // The path being watched, used to re-check read permission for the
+  // descendants reported by libuv when the permission model is enabled.
+  std::string watched_path_;
 };
 
 
@@ -146,6 +152,9 @@ void FSEventWrap::Start(const FunctionCallbackInfo<Value>& args) {
 
   BufferValue path(env->isolate(), args[0]);
   CHECK_NOT_NULL(*path);
+  THROW_IF_INSUFFICIENT_PERMISSIONS(
+      env, permission::PermissionScope::kFileSystemRead, *path);
+  wrap->watched_path_ = *path;
 
   unsigned int flags = 0;
   if (args[2]->IsTrue())
@@ -212,6 +221,20 @@ void FSEventWrap::OnEvent(uv_fs_event_t* handle, const char* filename,
     event_string,
     Null(env->isolate())
   };
+
+  // When the permission model is enabled, a recursive watch can report
+  // descendants that fall outside the granted read scope (for example a nested
+  // path under an exact, non-wildcard grant). Do not leak those names; report
+  // the event without a filename instead.
+  if (filename != nullptr && env->permission()->enabled()) {
+    std::string full_path = wrap->watched_path_;
+    full_path += kPathSeparator;
+    full_path += filename;
+    if (!env->permission()->is_granted(
+            env, permission::PermissionScope::kFileSystemRead, full_path)) {
+      filename = nullptr;
+    }
+  }
 
   if (filename != nullptr) {
     Local<Value> error;

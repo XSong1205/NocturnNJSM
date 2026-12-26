@@ -17,24 +17,20 @@ validateSnapshotNodes('Node / Environment', [{
   children: [
     { node_name: 'Node / CleanupQueue', edge_name: 'cleanup_queue' },
     { node_name: 'Node / IsolateData', edge_name: 'isolate_data' },
-    { node_name: 'Node / Realm', edge_name: 'principal_realm' },
+    { node_name: 'Node / PrincipalRealm', edge_name: 'principal_realm' },
   ],
 }]);
 
 validateSnapshotNodes('Node / CleanupQueue', [
-  // The first one is the cleanup_queue of the Environment.
+  // The cleanup_queue of the Environment.
   {},
-  // The second one is the cleanup_queue of the principal realm.
-  {
-    children: [
-      { node_name: 'Node / ContextifyScript' },
-    ],
-  },
+  // No other CleanupQueues in the snapshot.
 ]);
 
-validateSnapshotNodes('Node / Realm', [{
+validateSnapshotNodes('Node / PrincipalRealm', [{
   children: [
     { node_name: 'process', edge_name: 'process_object' },
+    { node_name: 'Node / BaseObjectList', edge_name: 'base_object_list' },
   ],
 }]);
 
