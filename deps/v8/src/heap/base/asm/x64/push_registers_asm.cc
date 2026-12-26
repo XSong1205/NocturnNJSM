@@ -79,6 +79,8 @@ asm(
     ".hidden PushAllRegistersAndIterateStack            \n"
     "PushAllRegistersAndIterateStack:                   \n"
 #endif  // !__APPLE__
+// nodejs-mobile patch: do not emit x64 instructions for a 32-bit ARM target.
+#ifndef V8_TARGET_ARCH_ARM
     // rbp is callee-saved. Maintain proper frame pointer for debugging.
     "  push %rbp                                        \n"
     "  mov %rsp, %rbp                                   \n"
@@ -101,6 +103,7 @@ asm(
     "  add $48, %rsp                                    \n"
     // Restore rbp as it was used as frame pointer.
     "  pop %rbp                                         \n"
+#endif  // !V8_TARGET_ARCH_ARM
     "  ret                                              \n");
 
 #endif  // !_WIN64

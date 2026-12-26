@@ -222,11 +222,17 @@ std::shared_ptr<KVStore> KVStore::Clone(Isolate* isolate) const {
   Local<Array> keys = Enumerate(isolate);
   uint32_t keys_length = keys->Length();
   for (uint32_t i = 0; i < keys_length; i++) {
-    Local<Value> key = keys->Get(context, i).ToLocalChecked();
+    Local<Value> key;
+    if (!keys->Get(context, i).ToLocal(&key)) {
+      return nullptr;
+    }
     CHECK(key->IsString());
-    copy->Set(isolate,
-              key.As<String>(),
-              Get(isolate, key.As<String>()).ToLocalChecked());
+    MaybeLocal<String> value_string = Get(isolate, key.As<String>());
+    if (!value_string.IsEmpty()) {
+      // On Android, it's possible that some environment variables get removed,
+      // such as LD_PRELOAD.
+      copy->Set(isolate, key.As<String>(), value_string.ToLocalChecked());
+    }
   }
   return copy;
 }
